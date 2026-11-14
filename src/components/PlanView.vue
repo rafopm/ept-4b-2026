@@ -19,6 +19,9 @@
             <label for="planFiltroRol">Rol</label>
             <select id="planFiltroRol" class="select"><option value="">Todos los roles</option></select>
           </div>
+          <div class="form-field form-field-btn">
+            <button type="button" class="btn btn-primary" id="btnGuardarFechasLimitePlan">💾 Guardar fechas modificadas</button>
+          </div>
         </div>
         <div class="tabla-wrap">
           <table class="tabla" id="tablaPlan">

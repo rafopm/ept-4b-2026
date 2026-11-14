@@ -30,7 +30,7 @@
                 <th>Equipo</th>
                 <th>Grado</th>
                 <th style="text-align:center">Sección</th>
-                <th>Proyecto</th>
+                <th>Líder (CEO)</th>
                 <th style="text-align:center">Grupal</th>
                 <th style="text-align:center">Prom. Ind.</th>
                 <th style="text-align:center">Total Pts</th>

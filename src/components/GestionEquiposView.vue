@@ -32,6 +32,7 @@
             </div>
             <div class="toolbar">
               <span id="solicitudesEquipoContador" class="badge-solicitudes">Cargando...</span>
+              <button type="button" class="btn btn-primary btn-sm" id="btnGuardarDecisionesSolicitudes" disabled>Guardar decisiones</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btnRecargarSolicitudesEquipo">🔄 Actualizar solicitudes</button>
             </div>
           </div>

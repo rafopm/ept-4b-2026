@@ -10,7 +10,7 @@ export default defineConfig({
       '/api': {
         target: 'https://script.google.com',
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, 'https://script.google.com/macros/s/AKfycbwGf1G8azMizsMjHfOIRo_ISZNB8GtihdHu_yju2OhBlnnviHKv-3Qv3BPKKQjfzBok/exec'),
+        rewrite: (path) => path.replace(/^\/api/, '/macros/s/AKfycbz3sUI8Sjlly4Ik4UR9-rOQlPEDUT9LW6XucvH6pyEeUCOKMFWX765_aicUjeP9CA_w/exec'),
       },
     },
   },
