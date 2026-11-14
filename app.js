@@ -575,25 +575,11 @@ function rolCoincide(rolesPlan, rolAlumno) {
   const rolNormalizado = normalizarTextoRol(rolAlumno);
   if (!rolNormalizado) return false;
 
-  const opciones = new Set();
-  const agregarOpcion = valor => {
-    const normalizado = normalizarTextoRol(valor);
-    if (!normalizado) return;
-    opciones.add(normalizado);
-    const partes = normalizado.split(/\s+/);
-    partes.forEach(parte => parte && opciones.add(parte));
-  };
-
-  String(rolesPlan || '')
-    .split(/(?:\s*[,/|&+-]\s*|\s+y\s+|\s*\+\s*)/i)
-    .forEach(agregarOpcion);
-  agregarOpcion(rolAlumno);
-
-  return [...opciones].some(opcion =>
-    opcion === rolNormalizado ||
-    opcion.includes(rolNormalizado) ||
-    rolNormalizado.includes(opcion)
-  );
+  return String(rolesPlan || '')
+    .split(/(?:\s*[,;|/&+-]\s*|\s+y\s+)/i)
+    .map(normalizarTextoRol)
+    .filter(Boolean)
+    .some(rolPlan => rolPlan === rolNormalizado);
 }
 
 function escaparHtml(valor) {
@@ -1997,6 +1983,11 @@ async function cargarGestion() {
       boton._iniciado = true;
       boton.onclick = cargarSolicitudesCambioEquipo;
     }
+    const botonGuardarDecisiones = $('#btnGuardarDecisionesSolicitudes');
+    if (botonGuardarDecisiones && !botonGuardarDecisiones._iniciado) {
+      botonGuardarDecisiones._iniciado = true;
+      botonGuardarDecisiones.onclick = guardarDecisionesSolicitudesCambioEquipo;
+    }
     await cargarSolicitudesCambioEquipo();
   } catch (e) {
     toast('❌ No se pudo cargar la gestión: ' + e.message);
@@ -2022,6 +2013,7 @@ async function cargarSolicitudesCambioEquipo() {
       ? 'El Apps Script conectado todavía no reconoce las solicitudes de cambio. No se pueden listar solicitudes hasta actualizar y volver a implementar code.gs. Como los alumnos tampoco pueden consultar el estado, no deben enviar ni volver a intentar cambios hasta que el docente confirme la actualización.'
       : `No se pudieron consultar las solicitudes. Verifica la conexión y vuelve a intentarlo. Detalle: ${e.message}`;
     lista.innerHTML = `<p class="estado-solicitud-no-disponible">${escaparHtml(mensaje)}</p>`;
+    actualizarBotonGuardarDecisionesSolicitudes();
   } finally {
     if (boton) boton.disabled = false;
   }
@@ -2035,6 +2027,7 @@ function renderSolicitudesCambioEquipo() {
 
   if (!solicitudes.length) {
     lista.innerHTML = '<p class="hint">No hay solicitudes pendientes de aprobación.</p>';
+    actualizarBotonGuardarDecisionesSolicitudes();
     return;
   }
 
@@ -2061,37 +2054,100 @@ function renderSolicitudesCambioEquipo() {
           <div><small>Trello actual</small><p>${escaparHtml(solicitud.trello_actual || '—')}</p></div>
           <div><small>Trello propuesto</small><p>${escaparHtml(solicitud.trello_solicitado || '—')}</p></div>
         </div>
-        <div class="toolbar solicitud-acciones">
-          <button type="button" class="btn btn-ghost btn-rechazar-solicitud" data-solicitud-id="${escaparHtml(solicitud.solicitud_id)}">Rechazar</button>
-          <button type="button" class="btn btn-primary btn-aprobar-solicitud" data-solicitud-id="${escaparHtml(solicitud.solicitud_id)}">✅ Aprobar cambio</button>
+        <div class="form-group solicitud-acciones">
+          <label for="decisionSolicitud_${escaparHtml(solicitud.solicitud_id)}">Decisión:</label>
+          <select class="select select-decision-solicitud" id="decisionSolicitud_${escaparHtml(solicitud.solicitud_id)}" data-solicitud-id="${escaparHtml(solicitud.solicitud_id)}">
+            <option value="" ${solicitud._decisionPendiente ? '' : 'selected'}>-- Sin decisión --</option>
+            <option value="aprobar" ${solicitud._decisionPendiente === 'aprobar' ? 'selected' : ''}>✅ Aprobar</option>
+            <option value="rechazar" ${solicitud._decisionPendiente === 'rechazar' ? 'selected' : ''}>Rechazar</option>
+          </select>
+          ${solicitud._errorResolucion ? `<small class="estado-solicitud-no-disponible">${escaparHtml(solicitud._errorResolucion)}</small>` : ''}
         </div>
       </article>`;
   }).join('');
 
-  $$('.btn-aprobar-solicitud', lista).forEach(btn => {
-    btn.onclick = () => resolverSolicitudCambioEquipo(btn.dataset.solicitudId, 'aprobar');
+  $$('.select-decision-solicitud', lista).forEach(select => {
+    select.onchange = () => {
+      const solicitud = state.solicitudesCambioEquipo.find(item =>
+        String(item.solicitud_id) === String(select.dataset.solicitudId)
+      );
+      if (solicitud) {
+        solicitud._decisionPendiente = select.value;
+        solicitud._errorResolucion = '';
+      }
+      actualizarBotonGuardarDecisionesSolicitudes();
+    };
   });
-  $$('.btn-rechazar-solicitud', lista).forEach(btn => {
-    btn.onclick = () => resolverSolicitudCambioEquipo(btn.dataset.solicitudId, 'rechazar');
-  });
+  actualizarBotonGuardarDecisionesSolicitudes();
 }
 
-async function resolverSolicitudCambioEquipo(solicitudId, decision) {
-  const mensaje = decision === 'aprobar'
-    ? '¿Aprobar el cambio y actualizar el nombre y Trello de este equipo?'
-    : '¿Rechazar esta solicitud? El nombre y Trello actuales se conservarán.';
-  if (!window.confirm(mensaje)) return;
+function actualizarBotonGuardarDecisionesSolicitudes() {
+  const boton = $('#btnGuardarDecisionesSolicitudes');
+  if (!boton) return;
+  const seleccionadas = $$('.select-decision-solicitud').filter(select => select.value);
+  boton.disabled = seleccionadas.length === 0;
+  boton.textContent = seleccionadas.length
+    ? `Guardar ${seleccionadas.length} decisión${seleccionadas.length === 1 ? '' : 'es'}`
+    : 'Guardar decisiones';
+}
 
-  try {
-    await apiPost('resolver-solicitud-cambio-equipo', {
-      solicitud_id: solicitudId,
-      decision
-    });
-    toast(decision === 'aprobar' ? '✅ Cambio aprobado y aplicado' : 'Solicitud rechazada');
-    await cargarGestion();
-  } catch (e) {
-    toast('❌ No se pudo resolver la solicitud: ' + e.message);
+async function guardarDecisionesSolicitudesCambioEquipo() {
+  const selecciones = $$('.select-decision-solicitud')
+    .filter(select => select.value)
+    .map(select => ({
+      solicitudId: select.dataset.solicitudId,
+      decision: select.value
+    }));
+  if (!selecciones.length) return;
+
+  const boton = $('#btnGuardarDecisionesSolicitudes');
+  boton.disabled = true;
+  let resueltas = 0;
+  const fallidas = [];
+
+  for (const seleccion of selecciones) {
+    try {
+      await apiPost('resolver-solicitud-cambio-equipo', {
+        solicitud_id: seleccion.solicitudId,
+        decision: seleccion.decision
+      });
+      if (seleccion.decision === 'aprobar') {
+        const solicitud = state.solicitudesCambioEquipo.find(item =>
+          String(item.solicitud_id) === String(seleccion.solicitudId)
+        );
+        const equipo = state.equipos.find(item =>
+          String(item.equipo_id) === String(solicitud?.equipo_id)
+        );
+        if (equipo && solicitud) {
+          equipo.nombre_equipo = solicitud.nombre_solicitado;
+          equipo.trello_url = solicitud.trello_solicitado;
+        }
+      }
+      resueltas += 1;
+    } catch (error) {
+      fallidas.push({ ...seleccion, error: error.message });
+    }
   }
+
+  if (fallidas.length) {
+    const fallasPorId = new Map(fallidas.map(item => [String(item.solicitudId), item]));
+    state.solicitudesCambioEquipo = state.solicitudesCambioEquipo
+      .filter(solicitud => fallasPorId.has(String(solicitud.solicitud_id)))
+      .map(solicitud => ({
+        ...solicitud,
+        _decisionPendiente: fallasPorId.get(String(solicitud.solicitud_id)).decision,
+        _errorResolucion: fallasPorId.get(String(solicitud.solicitud_id)).error
+      }));
+    renderEquiposVisuales();
+    renderTablaAlumnosGestion();
+    renderSolicitudesCambioEquipo();
+    toast(`⚠️ Se guardaron ${resueltas} decisiones; ${fallidas.length} no se pudieron guardar. Revisa las solicitudes pendientes.`);
+    console.error('Falló el guardado de algunas decisiones de solicitudes:', fallidas);
+    return;
+  }
+
+  toast(`✅ Se guardaron ${resueltas} decisiones.`);
+  await cargarGestion();
 }
 
 function seccionesDisponiblesPorGrado(grado) {
@@ -3841,7 +3897,7 @@ function renderRanking() {
         <td>${r.nombre}${esMio ? ' ⭐ (Tu Equipo)' : ''}</td>
         <td>${r.grado}</td>
         <td style="text-align:center"><b>${r.seccion || '—'}</b></td>
-        <td>${escaparHtml(r.proyecto || '—')}</td>
+        <td>${escaparHtml(r.lider_nombre || 'Sin líder asignado')}</td>
         <td style="text-align:center">${r.puntos_grupales ?? r.puntos}</td>
         <td style="text-align:center">${r.promedio_individual ?? '—'}</td>
         <td style="text-align:center;color:#174ea6"><b>${r.puntos}</b></td>
@@ -3988,14 +4044,102 @@ async function guardarFechaLimitePlan(button) {
         ? { ...tarea, Fecha_Limite_Entrega: fechaLimite }
         : tarea
     );
+    input.dataset.fechaOriginal = fechaLimite;
+    estado.textContent = fechaLimite ? 'Fecha configurada' : 'Vacío: sin límite';
     toast(fechaLimite ? '✅ Fecha límite guardada.' : '✅ Fecha límite eliminada.');
-    renderPlan();
   } catch (error) {
     estado.textContent = 'No se pudo guardar: ' + error.message;
     toast('❌ No se pudo guardar la fecha límite: ' + error.message);
   } finally {
     button.disabled = false;
+    actualizarBotonGuardarFechasPlan();
   }
+}
+
+async function guardarFechasLimitePlanMasivo() {
+  const filasModificadas = $$('#tablaPlan tbody tr').map(fila => {
+    const input = fila.querySelector('.input-fecha-limite-plan');
+    return input && input.value !== input.dataset.fechaOriginal
+      ? { fila, input, estado: fila.querySelector('.estado-fecha-limite-plan') }
+      : null;
+  }).filter(Boolean);
+  if (!filasModificadas.length) {
+    toast('No hay fechas modificadas para guardar.');
+    return;
+  }
+
+  const boton = $('#btnGuardarFechasLimitePlan');
+  if (boton) boton.disabled = true;
+  $$('.btn-guardar-fecha-limite', $('#tablaPlan tbody')).forEach(control => {
+    control.disabled = true;
+  });
+  let guardadas = 0;
+  const fallidas = [];
+
+  for (const { fila, input, estado } of filasModificadas) {
+    const fechaLimite = input.value;
+    const identidad = {
+      grado: fila.dataset.grado,
+      semana: fila.dataset.semana,
+      rol: fila.dataset.rol,
+      proyecto: fila.dataset.proyecto,
+      tarea_detallada: fila.dataset.tarea,
+      entregable_especifico: fila.dataset.entregable
+    };
+    estado.textContent = 'Guardando…';
+    try {
+      await apiPost('actualizar-fecha-limite-tarea', {
+        ...identidad,
+        fecha_limite: fechaLimite
+      });
+      state.plan = state.plan.map(tarea =>
+        normalizarGrado(tarea.Grado) === normalizarGrado(identidad.grado) &&
+        Number(tarea.Semana) === Number(identidad.semana) &&
+        normalizarTextoRol(tarea.Rol) === normalizarTextoRol(identidad.rol) &&
+        normalizarTextoRol(tarea.Proyecto) === normalizarTextoRol(identidad.proyecto) &&
+        normalizarTextoRol(tarea.Tarea_Detallada) === normalizarTextoRol(identidad.tarea_detallada) &&
+        normalizarTextoRol(tarea.Entregable_Especifico) === normalizarTextoRol(identidad.entregable_especifico)
+          ? { ...tarea, Fecha_Limite_Entrega: fechaLimite }
+          : tarea
+      );
+      input.dataset.fechaOriginal = fechaLimite;
+      estado.textContent = fechaLimite ? 'Fecha configurada' : 'Vacío: sin límite';
+      guardadas += 1;
+    } catch (error) {
+      estado.textContent = 'No se pudo guardar: ' + error.message;
+      fallidas.push({ identidad, error: error.message });
+    }
+  }
+
+  if (boton) boton.disabled = false;
+  $$('.btn-guardar-fecha-limite', $('#tablaPlan tbody')).forEach(control => {
+    control.disabled = false;
+  });
+  actualizarBotonGuardarFechasPlan();
+  if (fallidas.length) {
+    toast(`⚠️ Se guardaron ${guardadas} fechas; ${fallidas.length} fallaron. Revisa las filas marcadas.`);
+    console.error('Falló el guardado de algunas fechas límite:', fallidas);
+  } else {
+    toast(`✅ Se guardaron ${guardadas} fechas límite.`);
+  }
+}
+
+function actualizarBotonGuardarFechasPlan() {
+  const boton = $('#btnGuardarFechasLimitePlan');
+  if (!boton || boton.disabled) return;
+  const pendientes = $$('.input-fecha-limite-plan').filter(input =>
+    input.value !== input.dataset.fechaOriginal
+  ).length;
+  boton.disabled = pendientes === 0;
+  boton.textContent = pendientes
+    ? `💾 Guardar ${pendientes} fecha${pendientes === 1 ? '' : 's'} modificada${pendientes === 1 ? '' : 's'}`
+    : '💾 Guardar fechas modificadas';
+}
+
+function hayFechasLimitePlanPendientes() {
+  return $$('.input-fecha-limite-plan').some(input =>
+    input.value !== input.dataset.fechaOriginal
+  );
 }
 
 function renderPlan() {
@@ -4058,7 +4202,7 @@ function renderPlan() {
       ${esDocente
         ? `<td>
              <div style="display:flex;gap:6px;align-items:center">
-               <input type="date" class="input-fecha-limite-plan" value="${escaparHtml(normalizarFechaLimite(x.Fecha_Limite_Entrega))}" aria-label="Fecha límite para ${escaparHtml(x.Tarea_Detallada || 'tarea')}">
+               <input type="date" class="input-fecha-limite-plan" value="${escaparHtml(normalizarFechaLimite(x.Fecha_Limite_Entrega))}" data-fecha-original="${escaparHtml(normalizarFechaLimite(x.Fecha_Limite_Entrega))}" aria-label="Fecha límite para ${escaparHtml(x.Tarea_Detallada || 'tarea')}">
                <button type="button" class="btn btn-secondary btn-sm btn-guardar-fecha-limite">Guardar</button>
              </div>
              <small class="estado-fecha-limite-plan" aria-live="polite">${x.Fecha_Limite_Entrega ? 'Fecha configurada' : 'Vacío: sin límite'}</small>
@@ -4074,6 +4218,15 @@ function renderPlan() {
   $$('.btn-guardar-fecha-limite', $('#tablaPlan tbody')).forEach(button => {
     button.onclick = () => guardarFechaLimitePlan(button);
   });
+  $$('.input-fecha-limite-plan', $('#tablaPlan tbody')).forEach(input => {
+    input.onchange = actualizarBotonGuardarFechasPlan;
+  });
+  const botonGuardarFechas = $('#btnGuardarFechasLimitePlan');
+  if (botonGuardarFechas && !botonGuardarFechas._iniciado) {
+    botonGuardarFechas._iniciado = true;
+    botonGuardarFechas.onclick = guardarFechasLimitePlanMasivo;
+  }
+  actualizarBotonGuardarFechasPlan();
 }
 
 function inicializarFiltrosPlan() {
@@ -4104,8 +4257,18 @@ function inicializarFiltrosPlan() {
     grados.map(grado => `<option value="${escaparHtml(grado)}">${escaparHtml(grado)}</option>`).join('');
   $('#planFiltroRol').innerHTML = '<option value="">Todos los roles</option>' +
     roles.map(rol => `<option value="${escaparHtml(rol)}">${escaparHtml(rol)}</option>`).join('');
-  $('#planFiltroGrado').onchange = renderPlan;
-  $('#planFiltroRol').onchange = renderPlan;
+  [$('#planFiltroGrado'), $('#planFiltroRol')].forEach(select => {
+    select.dataset.valorAnterior = select.value;
+    select.onchange = () => {
+      if (hayFechasLimitePlanPendientes() &&
+          !window.confirm('Hay fechas límite sin guardar. Si cambia el filtro, perderá esos cambios. ¿Continuar?')) {
+        select.value = select.dataset.valorAnterior;
+        return;
+      }
+      select.dataset.valorAnterior = select.value;
+      renderPlan();
+    };
+  });
 }
 
 /* =========================================================
