@@ -663,12 +663,32 @@ async function cargarRanking() {
     }
     const data = await apiGet('ranking', state.sesion?.tipo === 'alumno' ? filtrosAlumno : {});
     state.ranking = data.ranking || [];
+    if (state.ranking.some(equipo => !nombreLiderRanking(equipo))) {
+      try {
+        const alumnosData = await apiGet('alumnos');
+        if (alumnosData.alumnos) state.alumnos = alumnosData.alumnos;
+      } catch (error) {
+        console.error('No se pudo cargar la lista de alumnos para mostrar los líderes del ranking:', error);
+        toast('⚠️ No se pudieron consultar los líderes. Actualiza el Apps Script y vuelve a implementar.');
+      }
+    }
     renderRanking();
   } catch (e) {
     state.ranking = [];
     renderRanking();
     toast('❌ Ranking: ' + e.message);
   }
+}
+
+function nombreLiderRanking(equipo) {
+  if (equipo.lider_nombre) return equipo.lider_nombre;
+  const miembro = state.alumnos.find(alumno =>
+    String(alumno.equipo_id || '').trim() === String(equipo.equipo_id || '').trim() &&
+    /^CEO(?:\b|[\s(:-])/i.test(String(alumno.rol || '').trim())
+  );
+  return miembro
+    ? miembro.nombre || [miembro.nombres, miembro.apellidos].filter(Boolean).join(' ') || miembro.correo || ''
+    : '';
 }
 
 async function cargarRankingIndividual() {
@@ -3897,7 +3917,7 @@ function renderRanking() {
         <td>${r.nombre}${esMio ? ' ⭐ (Tu Equipo)' : ''}</td>
         <td>${r.grado}</td>
         <td style="text-align:center"><b>${r.seccion || '—'}</b></td>
-        <td>${escaparHtml(r.lider_nombre || 'Sin líder asignado')}</td>
+        <td>${escaparHtml(nombreLiderRanking(r) || 'Sin líder asignado')}</td>
         <td style="text-align:center">${r.puntos_grupales ?? r.puntos}</td>
         <td style="text-align:center">${r.promedio_individual ?? '—'}</td>
         <td style="text-align:center;color:#174ea6"><b>${r.puntos}</b></td>
