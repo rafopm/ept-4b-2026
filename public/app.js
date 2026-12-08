@@ -741,7 +741,8 @@ function renderDashboardAlumno() {
     fechaLimiteVencidaActual,
     estadoSemana.calificada,
     estadoSemana.verificada,
-    estadoSemana.error
+    estadoSemana.error,
+    semana
   );
 
   if (planFila) {
@@ -784,17 +785,33 @@ function renderDashboardAlumno() {
   verificarEvidenciaCargadaAlumno(semana);
 }
 
-function estadoTextoEntrega(fechaLimite, plazoVencido, calificada, verificada, error) {
+function estadoTextoEntrega(fechaLimite, plazoVencido, calificada, verificada, error, semana) {
   const estadoFecha = fechaLimite
     ? `${mostrarFechaLimite(fechaLimite)}${plazoVencido
       ? ' — plazo vencido.'
       : ' — puedes entregar hasta finalizar ese día.'}`
     : 'Sin fecha límite definida.';
-  if (calificada) return `${estadoFecha} La tarea ya fue calificada; no se aceptan nuevas entregas.`;
   if (plazoVencido) return `${estadoFecha} No se aceptan entregas.`;
+  if (evidenciaAlumnoRegistrada(semana)) {
+    return `${estadoFecha} Ya registraste tu entrega; no se aceptan cambios ni nuevos envíos.`;
+  }
+  if (calificada) {
+    return `${estadoFecha} Ya tienes una calificación, pero aún puedes enviar si no habías entregado. Si el docente vuelve a calificar, la nueva calificación reemplazará la anterior.`;
+  }
   if (error) return `${estadoFecha} No se pudo verificar el estado; vuelve a cargar la página.`;
   if (!verificada) return `${estadoFecha} Verificando el estado de calificación…`;
   return `${estadoFecha} La entrega está habilitada.`;
+}
+
+function evidenciaAlumnoRegistrada(semana) {
+  const correo = String(state.sesion?.correo || '').toLowerCase().trim();
+  const equipoId = String(state.sesion?.alumno?.equipo_id || '').trim();
+  return Boolean(correo && equipoId && (state.evidencias || []).some(evidencia =>
+    String(evidencia.equipo_id || '').trim() === equipoId &&
+    Number(evidencia.semana) === Number(semana) &&
+    String(evidencia.correo_alumno || '').toLowerCase().trim() === correo &&
+    Boolean(evidencia.link_evidencia)
+  ));
 }
 
 function bloquearEntregaSiYaCalificada(error, semana) {
@@ -836,7 +853,7 @@ function aplicarEstadoEntregaAlumno(semana, estadoCalificacion = estadoCalificac
   const verificacionPendiente = estadoCalificacion.semana === Number(semana) &&
     !estadoCalificacion.verificada &&
     !estadoCalificacion.error;
-  const bloqueada = Boolean((ev && ev.link_evidencia) || plazoVencido || calificada || verificacionPendiente);
+  const bloqueada = Boolean((ev && ev.link_evidencia) || plazoVencido || verificacionPendiente);
   const estadoFechaLimite = $('#dashAlumnoFechaLimite');
 
   if (estadoFechaLimite) {
@@ -845,7 +862,8 @@ function aplicarEstadoEntregaAlumno(semana, estadoCalificacion = estadoCalificac
       plazoVencido,
       calificada,
       estadoCalificacion.verificada,
-      estadoCalificacion.error
+      estadoCalificacion.error,
+      semana
     );
   }
 
@@ -959,7 +977,8 @@ async function verificarEvidenciaCargadaAlumno(semana) {
             plazoVencido,
             false,
             false,
-            true
+            true,
+            semanaCalificada
           )} No se pudo consultar el estado (${detalleError.slice(0, 160)}). Puedes intentar enviar; el servidor verificará si la tarea ya fue calificada.`;
         }
       }
@@ -988,10 +1007,6 @@ async function guardarEvidenciaAlumno(e) {
   if (estadoCalificacionEntregaAlumno.semana !== semana ||
       (!estadoCalificacionEntregaAlumno.verificada && !estadoCalificacionEntregaAlumno.error)) {
     toast('⏳ Espera a que se verifique el estado de la tarea antes de enviar.');
-    return;
-  }
-  if (estadoCalificacionEntregaAlumno.calificada) {
-    toast('⛔ Esta tarea ya fue calificada; no se aceptan nuevas entregas.');
     return;
   }
   if (estadoCalificacionEntregaAlumno.error) {
@@ -1064,10 +1079,6 @@ async function subirArchivoDriveAlumno(e) {
   if (estadoCalificacionEntregaAlumno.semana !== semana ||
       (!estadoCalificacionEntregaAlumno.verificada && !estadoCalificacionEntregaAlumno.error)) {
     toast('⏳ Espera a que se verifique el estado de la tarea antes de enviar.');
-    return;
-  }
-  if (estadoCalificacionEntregaAlumno.calificada) {
-    toast('⛔ Esta tarea ya fue calificada; no se aceptan nuevas entregas.');
     return;
   }
   if (estadoCalificacionEntregaAlumno.error) {
